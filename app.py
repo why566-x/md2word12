@@ -10,53 +10,107 @@ import sympy as sp
 x = sp.symbols("x")
 
 
-def format_radical_solution_a_not_one(a, h, k):
+def make_radical_quadratic_jhs(allow_a_not_one=True):
     """
-    由 a(x - h)^2 = k 推導解：
-    (x - h)^2 = k / a  =>  x = h ± sqrt(k / a)
-    透過 SymPy 化簡根式並轉為 LaTeX。
+    產生國中範圍內「帶有根式解」的一元二次方程式：
+    直接由標準型 ax^2 + bx + c = 0 建構，確保判別式 delta = b^2 - 4ac > 0 且非完全平方數，
+    並以國中常見的公式解形式呈現（不出現 i，也不出現超出國中的複雜分母根式）。
     """
-    sol_expr = sp.sqrt(sp.Rational(k, a))
-    rad_tex = sp.latex(sol_expr)
-    if h == 0:
-        return f"x = \\pm {rad_tex}"
-    return f"x = {h} \\pm {rad_tex}"
+    a = random.choice([1, 2, 3]) if allow_a_not_one else 1
 
+    # 挑選國中常見、容易化簡的根號內數字（判別式 delta）
+    # 讓 sqrt(delta) 可以化簡為 m * sqrt(rad)，其中 rad 屬於 {2, 3, 5, 6, 7}
+    rad = random.choice([2, 3, 5, 6, 7])
+    mult = random.choice([1, 2])
+    delta = (mult**2) * rad
+    sqrt_delta_tex = sp.latex(sp.sqrt(delta))
 
-def format_rational_root(num, den):
-    """將有理數根 num/den 化簡後轉為 LaTeX。"""
-    val = sp.Rational(num, den)
-    return sp.latex(val)
+    if a == 1:
+        # 令 (x - h)^2 = k，其中 k = mult^2 * rad（國中配方法最常見）
+        h = random.randint(-6, 6)
+        expr = sp.expand((x - h) ** 2 - delta)
+        eq_latex = f"{sp.latex(expr)} = 0"
+        if h == 0:
+            ans_latex = f"x = \\pm {sqrt_delta_tex}"
+        else:
+            ans_latex = f"x = {h} \\pm {sqrt_delta_tex}"
+        return eq_latex, ans_latex
+
+    else:
+        # a 為 2 或 3 時，挑 b 讓 delta = b^2 - 4ac > 0 且不為完全平方數
+        # 改由根的形式 x = (u ± m*sqrt(rad)) / (2a) 反推，先決定 b 與 c
+        # 這裡固定 b 為偶數或整數，讓分子可約分或維持國中公式解形式
+        b = random.choice([-6, -4, -2, 0, 2, 4, 6])
+        # 希望 b^2 - 4ac = delta  =>  4ac = b^2 - delta
+        rem = b**2 - delta
+        four_a = 4 * a
+        # 調整 b 直到 (b^2 - delta) 能被 4a 整除，確保 c 為整數
+        for candidate_b in range(-8, 9):
+            if (candidate_b**2 - delta) % four_a == 0:
+                b = candidate_b
+                c = (b**2 - delta) // four_a
+                break
+        else:
+            # 保底回退到 a = 1 的配方法題型
+            h = random.randint(-5, 5)
+            expr = sp.expand((x - h) ** 2 - delta)
+            eq_latex = f"{sp.latex(expr)} = 0"
+            ans_latex = (
+                f"x = \\pm {sqrt_delta_tex}" if h == 0 else f"x = {h} \\pm {sqrt_delta_tex}"
+            )
+            return eq_latex, ans_latex
+
+        expr = sp.expand(a * x**2 + b * x + c)
+        eq_latex = f"{sp.latex(expr)} = 0"
+
+        # 化簡公式解 x = (-b ± sqrt(delta)) / (2a)
+        neg_b = -b
+        two_a = 2 * a
+        # 檢查 neg_b、mult 與 two_a 是否可同時約分
+        g = sp.gcd(sp.gcd(abs(neg_b), mult), two_a)
+        num_b = neg_b // g
+        num_mult = mult // g
+        den = two_a // g
+
+        rad_part = sp.latex(sp.sqrt((num_mult**2) * rad))
+        if den == 1:
+            if num_b == 0:
+                ans_latex = f"x = \\pm {rad_part}"
+            else:
+                ans_latex = f"x = {num_b} \\pm {rad_part}"
+        else:
+            if num_b == 0:
+                ans_latex = f"x = \\pm \\frac{{{rad_part}}}{{{den}}}"
+            else:
+                ans_latex = f"x = \\frac{{{num_b} \\pm {rad_part}}}{{{den}}}"
+
+        return eq_latex, ans_latex
 
 
 def generate_mixed_questions(n, allow_leading_coeff_not_one=True):
-    """產生混合題型：相異根、重根、根式解、無實數解（可含二次項係數 a != 1）。"""
+    """產生國中範圍混合題型：相異根、重根、根式解、無實數解（絕不出現虛數 i）。"""
     items = []
-    leading_choices = [2, 3, 4, 5, -2, -3] if allow_leading_coeff_not_one else [1]
+    leading_choices = [2, 3, 4, -2, -3] if allow_leading_coeff_not_one else [1]
 
     for _ in range(n):
         q_type = random.choice(["distinct_root", "double_root", "radical", "no_real_root"])
         a = random.choice(leading_choices)
 
         if q_type == "distinct_root":
-            # 1. 兩個相異根（搭配 a != 1 時，可用 (p*x - u)*(q*x - v) 產生整數或分數根）
-            if a != 1 and random.random() < 0.65:
-                # 拆成兩個一次因式相乘，確保展開後首項係數為非零整數
-                p = random.choice([2, 3, 4])
-                q = random.choice([1, 2, 3])
-                if random.random() < 0.5:
-                    p = -p
-                u = random.randint(-6, 6)
-                v = random.randint(-6, 6)
-                # 避免兩根相同變成重根
+            # 1. 兩個相異實根（整數或國中常見最簡分數）
+            if a != 1 and random.random() < 0.6:
+                p = random.choice([2, 3, -2, -3])
+                q = random.choice([1, 2])
+                u = random.randint(-5, 5)
+                v = random.randint(-5, 5)
                 while sp.Rational(u, p) == sp.Rational(v, q):
-                    v = random.randint(-6, 6)
+                    v = random.randint(-5, 5)
 
                 expr = sp.expand((p * x - u) * (q * x - v))
                 eq_latex = f"{sp.latex(expr)} = 0"
-                r_a = sp.Rational(u, p)
-                r_b = sp.Rational(v, q)
-                small, large = sorted([r_a, r_b])
+                r1 = sp.Rational(u, p)
+                r2 = sp.Rational(v, q)
+                small, large = sorted([r1, r2])
                 ans_latex = f"x = {sp.latex(small)} \\text{{ 或 }} x = {sp.latex(large)}"
             else:
                 r1, r2 = random.sample(range(-8, 9), 2)
@@ -66,13 +120,12 @@ def generate_mixed_questions(n, allow_leading_coeff_not_one=True):
                 ans_latex = f"x = {small} \\text{{ 或 }} x = {large}"
 
         elif q_type == "double_root":
-            # 2. 重根：a(x - h)^2 = 0 或 (p*x - u)^2 = 0
-            if a != 1 and random.random() < 0.6:
-                p = random.choice([2, 3, 4, -2, -3])
-                u = random.randint(-6, 6)
-                # 確保 u/p 不為 0 時能呈現分數或整數重根
+            # 2. 重根（完全平方式）
+            if a != 1 and random.random() < 0.5:
+                p = random.choice([2, 3, -2, -3])
+                u = random.randint(-5, 5)
                 while u == 0:
-                    u = random.randint(-6, 6)
+                    u = random.randint(-5, 5)
                 expr = sp.expand((p * x - u) ** 2)
                 eq_latex = f"{sp.latex(expr)} = 0"
                 root_tex = sp.latex(sp.Rational(u, p))
@@ -84,27 +137,15 @@ def generate_mixed_questions(n, allow_leading_coeff_not_one=True):
                 ans_latex = f"x = {r} \\text{{（重根）}}"
 
         elif q_type == "radical":
-            # 3. 帶有根式：由 a(x - h)^2 - k = 0 展開，避免化簡後變成有理數
-            h = random.randint(-5, 5)
-            non_squares = [2, 3, 5, 6, 7, 10]
-            k = random.choice(non_squares)
-            # 若 a 為完全平方數（如 4），k 選非完全平方數即可保證含根式；
-            # 若 a 非完全平方數（如 2, 3），k 選完全平方數或非完全平方數皆可，這裡挑讓 k/a 非平方數的組合
-            if a in [4, -4]:
-                pass
-            elif abs(a) in [2, 3, 5]:
-                k = random.choice([1, 2, 3, 5, 6, 7])
-                if sp.sqrt(sp.Rational(k, abs(a))).is_rational:
-                    k = 7
-
-            expr = sp.expand(a * (x - h) ** 2 - k)
-            eq_latex = f"{sp.latex(expr)} = 0"
-            ans_latex = format_radical_solution_a_not_one(a, h, abs(k))
+            # 3. 帶有根式（國中範圍實數根式解，無虛數 i）
+            eq_latex, ans_latex = make_radical_quadratic_jhs(
+                allow_a_not_one=allow_leading_coeff_not_one
+            )
 
         else:
-            # 4. 無實數解：a(x - h)^2 + m = 0，令 a > 0 且 m > 0（若 a < 0 則改為 a(x - h)^2 - m = 0）
+            # 4. 無實數解：確保判別式 b^2 - 4ac < 0
             h = random.randint(-5, 5)
-            m = random.randint(1, 9)
+            m = random.randint(1, 8)
             if a > 0:
                 expr = sp.expand(a * (x - h) ** 2 + m)
             else:
@@ -117,17 +158,17 @@ def generate_mixed_questions(n, allow_leading_coeff_not_one=True):
 
 
 def generate_basic_questions(n, allow_leading_coeff_not_one=True):
-    """產生基本整數/有理數根題目（可選擇是否含二次項係數 a != 1）。"""
+    """產生國中基本整數／最簡分數根題目。"""
     items = []
-    leading_choices = [2, 3, 4, 5, -2, -3] if allow_leading_coeff_not_one else [1]
+    leading_choices = [2, 3, 4, -2, -3] if allow_leading_coeff_not_one else [1]
 
     for _ in range(n):
         a = random.choice(leading_choices)
-        if a != 1 and random.random() < 0.65:
-            p = random.choice([2, 3, 4, -2, -3])
-            q = random.choice([1, 2, 3])
-            u = random.randint(-6, 6)
-            v = random.randint(-6, 6)
+        if a != 1 and random.random() < 0.6:
+            p = random.choice([2, 3, -2, -3])
+            q = random.choice([1, 2])
+            u = random.randint(-5, 5)
+            v = random.randint(-5, 5)
             expr = sp.expand((p * x - u) * (q * x - v))
             eq_latex = f"{sp.latex(expr)} = 0"
 
