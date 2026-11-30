@@ -10,51 +10,143 @@ import sympy as sp
 x = sp.symbols("x")
 
 
-def format_radical_solution(h, k):
-    """將 x = h ± sqrt(k) 整理成簡潔的 LaTeX 答案字串。"""
-    rad_tex = sp.latex(sp.sqrt(k))
+def format_radical_solution_a_not_one(a, h, k):
+    """
+    由 a(x - h)^2 = k 推導解：
+    (x - h)^2 = k / a  =>  x = h ± sqrt(k / a)
+    透過 SymPy 化簡根式並轉為 LaTeX。
+    """
+    sol_expr = sp.sqrt(sp.Rational(k, a))
+    rad_tex = sp.latex(sol_expr)
     if h == 0:
         return f"x = \\pm {rad_tex}"
     return f"x = {h} \\pm {rad_tex}"
 
 
-def generate_mixed_questions(n):
-    """產生混合題型：相異整數根、重根、根式解、無實數解。"""
-    items = []
-    for _ in range(n):
-        q_type = random.choice(["distinct_int", "double_root", "radical", "no_real_root"])
+def format_rational_root(num, den):
+    """將有理數根 num/den 化簡後轉為 LaTeX。"""
+    val = sp.Rational(num, den)
+    return sp.latex(val)
 
-        if q_type == "distinct_int":
-            # 1. 兩個相異整數根（可用十字交乘法或因式分解）
-            r1, r2 = random.sample(range(-9, 10), 2)
-            expr = sp.expand((x - r1) * (x - r2))
-            eq_latex = f"{sp.latex(expr)} = 0"
-            small, large = sorted([r1, r2])
-            ans_latex = f"x = {small} \\text{{ 或 }} x = {large}"
+
+def generate_mixed_questions(n, allow_leading_coeff_not_one=True):
+    """產生混合題型：相異根、重根、根式解、無實數解（可含二次項係數 a != 1）。"""
+    items = []
+    leading_choices = [2, 3, 4, 5, -2, -3] if allow_leading_coeff_not_one else [1]
+
+    for _ in range(n):
+        q_type = random.choice(["distinct_root", "double_root", "radical", "no_real_root"])
+        a = random.choice(leading_choices)
+
+        if q_type == "distinct_root":
+            # 1. 兩個相異根（搭配 a != 1 時，可用 (p*x - u)*(q*x - v) 產生整數或分數根）
+            if a != 1 and random.random() < 0.65:
+                # 拆成兩個一次因式相乘，確保展開後首項係數為非零整數
+                p = random.choice([2, 3, 4])
+                q = random.choice([1, 2, 3])
+                if random.random() < 0.5:
+                    p = -p
+                u = random.randint(-6, 6)
+                v = random.randint(-6, 6)
+                # 避免兩根相同變成重根
+                while sp.Rational(u, p) == sp.Rational(v, q):
+                    v = random.randint(-6, 6)
+
+                expr = sp.expand((p * x - u) * (q * x - v))
+                eq_latex = f"{sp.latex(expr)} = 0"
+                r_a = sp.Rational(u, p)
+                r_b = sp.Rational(v, q)
+                small, large = sorted([r_a, r_b])
+                ans_latex = f"x = {sp.latex(small)} \\text{{ 或 }} x = {sp.latex(large)}"
+            else:
+                r1, r2 = random.sample(range(-8, 9), 2)
+                expr = sp.expand(a * (x - r1) * (x - r2))
+                eq_latex = f"{sp.latex(expr)} = 0"
+                small, large = sorted([r1, r2])
+                ans_latex = f"x = {small} \\text{{ 或 }} x = {large}"
 
         elif q_type == "double_root":
-            # 2. 重根（完全平方式）
-            r = random.randint(-9, 9)
-            expr = sp.expand((x - r) ** 2)
-            eq_latex = f"{sp.latex(expr)} = 0"
-            ans_latex = f"x = {r} \\text{{（重根）}}"
+            # 2. 重根：a(x - h)^2 = 0 或 (p*x - u)^2 = 0
+            if a != 1 and random.random() < 0.6:
+                p = random.choice([2, 3, 4, -2, -3])
+                u = random.randint(-6, 6)
+                # 確保 u/p 不為 0 時能呈現分數或整數重根
+                while u == 0:
+                    u = random.randint(-6, 6)
+                expr = sp.expand((p * x - u) ** 2)
+                eq_latex = f"{sp.latex(expr)} = 0"
+                root_tex = sp.latex(sp.Rational(u, p))
+                ans_latex = f"x = {root_tex} \\text{{（重根）}}"
+            else:
+                r = random.randint(-8, 8)
+                expr = sp.expand(a * (x - r) ** 2)
+                eq_latex = f"{sp.latex(expr)} = 0"
+                ans_latex = f"x = {r} \\text{{（重根）}}"
 
         elif q_type == "radical":
-            # 3. 帶有根式：由 (x - h)^2 = k 展開，k 選非完全平方數的正整數（如 2, 3, 5, 6, 7, 8, 10, 12）
-            h = random.randint(-6, 6)
-            non_squares = [2, 3, 5, 6, 7, 8, 10, 12]
+            # 3. 帶有根式：由 a(x - h)^2 - k = 0 展開，避免化簡後變成有理數
+            h = random.randint(-5, 5)
+            non_squares = [2, 3, 5, 6, 7, 10]
             k = random.choice(non_squares)
-            expr = sp.expand((x - h) ** 2 - k)
+            # 若 a 為完全平方數（如 4），k 選非完全平方數即可保證含根式；
+            # 若 a 非完全平方數（如 2, 3），k 選完全平方數或非完全平方數皆可，這裡挑讓 k/a 非平方數的組合
+            if a in [4, -4]:
+                pass
+            elif abs(a) in [2, 3, 5]:
+                k = random.choice([1, 2, 3, 5, 6, 7])
+                if sp.sqrt(sp.Rational(k, abs(a))).is_rational:
+                    k = 7
+
+            expr = sp.expand(a * (x - h) ** 2 - k)
             eq_latex = f"{sp.latex(expr)} = 0"
-            ans_latex = format_radical_solution(h, k)
+            ans_latex = format_radical_solution_a_not_one(a, h, abs(k))
 
         else:
-            # 4. 無實數解：由 (x - h)^2 + m = 0 (m > 0) 展開，判別式 b^2 - 4ac < 0
-            h = random.randint(-6, 6)
-            m = random.randint(1, 10)
-            expr = sp.expand((x - h) ** 2 + m)
+            # 4. 無實數解：a(x - h)^2 + m = 0，令 a > 0 且 m > 0（若 a < 0 則改為 a(x - h)^2 - m = 0）
+            h = random.randint(-5, 5)
+            m = random.randint(1, 9)
+            if a > 0:
+                expr = sp.expand(a * (x - h) ** 2 + m)
+            else:
+                expr = sp.expand(a * (x - h) ** 2 - m)
             eq_latex = f"{sp.latex(expr)} = 0"
             ans_latex = "\\text{無實數解（無解）}"
+
+        items.append((eq_latex, ans_latex))
+    return items
+
+
+def generate_basic_questions(n, allow_leading_coeff_not_one=True):
+    """產生基本整數/有理數根題目（可選擇是否含二次項係數 a != 1）。"""
+    items = []
+    leading_choices = [2, 3, 4, 5, -2, -3] if allow_leading_coeff_not_one else [1]
+
+    for _ in range(n):
+        a = random.choice(leading_choices)
+        if a != 1 and random.random() < 0.65:
+            p = random.choice([2, 3, 4, -2, -3])
+            q = random.choice([1, 2, 3])
+            u = random.randint(-6, 6)
+            v = random.randint(-6, 6)
+            expr = sp.expand((p * x - u) * (q * x - v))
+            eq_latex = f"{sp.latex(expr)} = 0"
+
+            r1 = sp.Rational(u, p)
+            r2 = sp.Rational(v, q)
+            if r1 == r2:
+                ans_latex = f"x = {sp.latex(r1)} \\text{{（重根）}}"
+            else:
+                small, large = sorted([r1, r2])
+                ans_latex = f"x = {sp.latex(small)} \\text{{ 或 }} x = {sp.latex(large)}"
+        else:
+            r1, r2 = random.randint(-9, 9), random.randint(-9, 9)
+            expr = sp.expand(a * (x - r1) * (x - r2))
+            eq_latex = f"{sp.latex(expr)} = 0"
+            if r1 == r2:
+                ans_latex = f"x = {r1} \\text{{（重根）}}"
+            else:
+                small, large = sorted([r1, r2])
+                ans_latex = f"x = {small} \\text{{ 或 }} x = {large}"
 
         items.append((eq_latex, ans_latex))
     return items
@@ -90,30 +182,23 @@ tab1, tab2 = st.tabs(["📝 解一元二次方程式自動出題", "🔄 自訂 
 
 # --- 分頁 1：解一元二次方程式出題機 ---
 with tab1:
-    n = st.slider("題數", 5, 50, 10)
+    col_opt1, col_opt2 = st.columns([2, 1])
+    with col_opt1:
+        n = st.slider("題數", 5, 50, 10)
+    with col_opt2:
+        allow_a_not_one = st.checkbox("包含二次項係數不為 1（a ≠ 1）", value=True)
 
     col_btn1, col_btn2 = st.columns(2)
     with col_btn1:
         if st.button("一元二次方程式混合題型", type="primary"):
             st.session_state.md = build_markdown(
-                generate_mixed_questions(n),
+                generate_mixed_questions(n, allow_leading_coeff_not_one=allow_a_not_one),
                 title="一元二次方程式混合題型練習",
             )
     with col_btn2:
-        if st.button("產生基本整數根題目"):
-            basic_items = []
-            for _ in range(n):
-                r1, r2 = random.randint(-9, 9), random.randint(-9, 9)
-                expr = sp.expand((x - r1) * (x - r2))
-                eq_latex = f"{sp.latex(expr)} = 0"
-                if r1 == r2:
-                    ans_latex = f"x = {r1} \\text{{（重根）}}"
-                else:
-                    small, large = sorted([r1, r2])
-                    ans_latex = f"x = {small} \\text{{ 或 }} x = {large}"
-                basic_items.append((eq_latex, ans_latex))
+        if st.button("產生基本整數／有理數根題目"):
             st.session_state.md = build_markdown(
-                basic_items,
+                generate_basic_questions(n, allow_leading_coeff_not_one=allow_a_not_one),
                 title="解一元二次方程式練習",
             )
 
@@ -140,7 +225,7 @@ with tab2:
 
     uploaded_file = st.file_uploader("選擇或拖曳 Markdown 檔案（選填）", type=["md", "txt"])
 
-    default_sample = "# 隨堂測驗\n\n1. 計算 $\\frac{1}{2} + \\frac{1}{3}$ 的值。\n2. 解一元二次方程式 $x^2 - 5x + 6 = 0$。"
+    default_sample = "# 隨堂測驗\n\n1. 計算 $\\frac{1}{2} + \\frac{1}{3}$ 的值。\n2. 解一元二次方程式 $2x^2 - 5x + 2 = 0$。"
     if uploaded_file is not None:
         initial_text = uploaded_file.read().decode("utf-8")
     else:
